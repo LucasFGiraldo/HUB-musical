@@ -33,7 +33,8 @@ Login do Spotify (só na primeira vez ou se o token for perdido): abra um túnel
   no Wi-Fi de casa; o servidor aprende o MAC e depois confere a cada minuto se o celular responde na rede (ARP).
   Sem resposta por 15 min, conta como fora: o que tocar em celulares (e nos aparelhos marcados em Ajustes como
   "saem de casa") não aparece ao vivo, só no histórico. No iPhone, deixe o "Endereço Wi-Fi privado" da rede de
-  casa em **Fixo**. Sem o atalho, tudo funciona como antes.
+  casa em **Fixo**. Sem o atalho, tudo funciona como antes. Num servidor que não enxerga a rede de casa (máquina
+  virtual, por exemplo), `HUB_PRESENCE=off` no `.env` desliga a presença e o painel mostra "Indisponível neste servidor".
 
 ## Acesso de fora de casa (Tailscale)
 O painel abre de qualquer lugar pelo Tailscale, sem abrir porta no roteador: `http://hub-automacoes:8888/painel`
