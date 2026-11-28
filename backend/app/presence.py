@@ -38,7 +38,8 @@ def is_home() -> bool | None:
 
 
 def status() -> dict:
-    return {"configured": bool(state["mac"]), "home": is_home(), "last_seen": state["last_seen"], "ip": state["ip"]}
+    return {"available": config.PRESENCE_ENABLED, "configured": bool(state["mac"]), "home": is_home(),
+            "last_seen": state["last_seen"], "ip": state["ip"]}
 
 
 def _save() -> None:
@@ -126,6 +127,9 @@ def forget() -> None:
 
 
 async def run() -> None:
+    if not config.PRESENCE_ENABLED:
+        log.info("presença do iPhone desligada (HUB_PRESENCE=off)")
+        return
     _load()
     was_home = is_home()  # comparado entre voltas: a saída acontece pelo relógio, durante o sleep
     while True:

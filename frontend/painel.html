@@ -757,6 +757,13 @@ const ago = (ts) => {
   return min < 1 ? "agora" : min < 60 ? `há ${min} min` : `há ${Math.round(min / 60)} h`;
 };
 function renderPresence(p) {
+  if (p.available === false) {
+    $("st-home").className = "dot";
+    $("v-home").textContent = "Indisponível neste servidor";
+    $("presence-help").textContent = "Este servidor não enxerga a rede de casa, então não sabe se o iPhone está em casa. Tudo o que toca aparece ao vivo na tela.";
+    $("presence-forget").hidden = true;
+    return;
+  }
   const text = !p.configured ? "Não configurado (rode o atalho do iPhone)"
     : `${p.home ? "Em casa" : "Fora de casa"}${p.last_seen ? ` · visto ${ago(p.last_seen)}` : ""}`;
   $("st-home").className = `dot ${p.configured && p.home ? "ok" : ""}`;

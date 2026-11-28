@@ -223,6 +223,8 @@ def devices():
 @app.post("/api/presence")
 async def presence_here(request: Request):
     """Chamado pelo atalho do iPhone ao entrar no Wi-Fi de casa: "cheguei"."""
+    if not config.PRESENCE_ENABLED:
+        raise HTTPException(503, "Presença desligada neste servidor (HUB_PRESENCE=off)")
     client = request.client.host if request.client else ""
     ip = ipaddress.ip_address(client) if client else None
     if not ip or not ip.is_private or ip.is_loopback or _tailscale(ip):  # pelo Tailscale não prova estar em casa
