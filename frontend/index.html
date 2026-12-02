@@ -201,8 +201,11 @@
     transform: translateX(-50%); transform-origin: right top; white-space: nowrap;
     font-size: clamp(22px, 5.2vmin, 64px); font-weight: 250; font-stretch: 80%; letter-spacing: .02em;
     color: var(--muted); font-variant-numeric: tabular-nums;
+    display: flex; flex-direction: column; align-items: center; line-height: 1;
     transition: opacity 600ms var(--out), filter 600ms var(--out), left 700ms var(--out), transform 700ms var(--out);
   }
+  /* Data sob o horário, centralizada; o tamanho é ajustado no script para ter a largura do horário */
+  #clock-date { margin-top: .3em; font-weight: 400; font-stretch: 85%; white-space: nowrap; }
   @media (min-aspect-ratio: 1/1) {
     body.playing #clock { left: calc(100% - 4vmin); transform: translateX(-100%) scale(.7); }
   }
@@ -383,7 +386,7 @@
   </div>
 </section>
 
-<div id="clock">--:--</div>
+<div id="clock"><span id="clock-time">--:--</span><span id="clock-date"></span></div>
 
 <section id="idle" class="view">
   <div class="body">
@@ -447,8 +450,20 @@ function applyTheme() {
 }
 
 function tickClock() {
-  $("clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const now = new Date();
+  $("clock-time").textContent = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const date = now.toLocaleDateString("pt-BR");
+  if ($("clock-date").textContent !== date) { $("clock-date").textContent = date; fitClockDate(); }
 }
+
+// A data ocupa a mesma largura do horário (medida sem a escala do canto, que vale para os dois)
+function fitClockDate() {
+  const time = $("clock-time"), date = $("clock-date");
+  date.style.fontSize = "10px";
+  if (date.offsetWidth) date.style.fontSize = `${10 * time.offsetWidth / date.offsetWidth}px`;
+}
+document.fonts.ready.then(fitClockDate);
+addEventListener("resize", fitClockDate);
 
 /* ---------- Capa (troca com cruzamento suave) ---------- */
 
