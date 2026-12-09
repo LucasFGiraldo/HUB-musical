@@ -14,13 +14,28 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTe
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from . import auth, catalog, config, db, listener, lyrics, palette, poller, presence, settings, shelf, spotify
+from . import auth, catalog, config, db, listener, lyrics, notify, palette, poller, presence, settings, shelf, spotify
+
+
+def _notify_update() -> None:
+    """Depois de um deploy que mexeu na tela ou no painel, avisa que a versão nova entrou."""
+    mark = config.DATA_DIR / "frontend_version"
+    try:
+        old = mark.read_text().strip()
+    except OSError:
+        old = None
+    if old != VERSION:
+        if old is not None:
+            notify.push("Servidor", "Atualização aplicada", "A tela já está na versão nova.")
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        mark.write_text(VERSION)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init()
     shelf.init()
+    _notify_update()
     tasks = [asyncio.create_task(t) for t in (poller.run(), poller.run_history(), presence.run(), listener.run())]
     yield
     for task in tasks:
@@ -158,6 +173,7 @@ async def stream():
             yield f"event: listening\ndata: {json.dumps(poller.listening())}\n\n"
             yield f"event: settings\ndata: {settings.get().model_dump_json()}\n\n"
             yield f"event: books\ndata: {json.dumps(shelf.snapshot())}\n\n"
+            yield f"event: notices\ndata: {json.dumps(notify.active())}\n\n"
             while True:
                 try:
                     event, data = await asyncio.wait_for(q.get(), timeout=15)
@@ -382,12 +398,39 @@ async def edit_book(book_id: int, request: Request, payload: dict = Body(...), o
     _require_pin(request)
     if on and not date.today() - timedelta(days=90) <= on <= date.today():
         on = None
+    before = shelf.get(book_id)
     try:
         book = await asyncio.to_thread(shelf.update, book_id, _book_in(payload), False, on)
     except KeyError:
         raise HTTPException(404, "Livro não encontrado.")
     _shelf_changed()
+    _notify_book(before, book)
     return book
+
+
+def _notify_book(before: dict | None, after: dict) -> None:
+    """Pop-up da tela: livro terminado ou página nova de um livro em leitura."""
+    if not before or not isinstance(after, dict):
+        return
+    if after.get("status") == "read" and before.get("status") != "read":
+        notify.push("Leituras", f"Terminado: {after['title']}")
+    elif after.get("status") in ("reading", "rereading") and (after.get("page") or 0) > (before.get("page") or 0):
+        total = f" de {after['pages']}" if after.get("pages") else ""
+        notify.push("Leituras", after["title"], f"Página {after['page']}{total}.")
+
+
+@app.post("/api/notify")
+def post_notice(request: Request, payload: dict = Body(...)):
+    """Aviso vindo de um script do próprio servidor (ex.: o backup). Só do 127.0.0.1, nunca pela rede."""
+    if not _from_this_machine(request):
+        raise HTTPException(403, "Só o próprio servidor envia avisos")
+    title = str(payload.get("title") or "").strip()[:80]
+    if not title:
+        raise HTTPException(422, "Falta o título")
+    kind = "warn" if payload.get("kind") == "warn" else "info"
+    key = str(payload["key"])[:40] if payload.get("key") else None
+    notify.push(str(payload.get("source") or "Servidor")[:30], title, str(payload.get("body") or "")[:160], kind, key)
+    return {"ok": True}
 
 
 @app.delete("/api/shelf/{book_id}")

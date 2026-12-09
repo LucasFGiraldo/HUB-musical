@@ -306,6 +306,45 @@
   #listening p { margin: 0; font-size: clamp(18px, 4vmin, 48px); font-weight: 400; font-stretch: 90%; letter-spacing: -.005em; }
   #timer { font-size: clamp(16px, 3.2vmin, 40px); font-weight: 300; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+  /* Avisos do HUB e do servidor: vidro no canto superior direito, só na tela de espera */
+  :root[data-theme="day"] { --glass: rgba(245, 241, 232, .38); --glass-edge: rgba(255, 255, 255, .55);
+    --glass-hi: rgba(255, 255, 255, .7); --glass-shadow: rgba(52, 42, 28, .18); --glass-tile: rgba(43, 38, 31, .1); }
+  :root[data-theme="night"] { --glass: rgba(40, 44, 36, .42); --glass-edge: rgba(221, 214, 196, .16);
+    --glass-hi: rgba(221, 214, 196, .14); --glass-shadow: rgba(0, 0, 0, .35); --glass-tile: rgba(221, 214, 196, .1); }
+  #notices {
+    position: fixed; z-index: 3; top: 3.2vmin; right: 3.2vmin; width: clamp(240px, 32vmin, 420px);
+    display: flex; flex-direction: column; gap: 1.2vmin; pointer-events: none;
+  }
+  .notice {
+    display: flex; gap: 1.5vmin; align-items: flex-start;
+    padding: 1.7vmin 2vmin; border-radius: 2.6vmin; color: var(--ink);
+    background: var(--glass); border: 1px solid var(--glass-edge);
+    box-shadow: inset 0 1px 0 var(--glass-hi), 0 1.2vmin 3.6vmin var(--glass-shadow);
+    -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%);
+    opacity: 0; transform: translateY(-2.4vmin) scale(.97);
+    transition: opacity 500ms var(--out), transform 650ms var(--out);
+  }
+  .notice.in { opacity: 1; transform: none; }
+  /* O aviso anterior fica menor, logo abaixo do mais novo */
+  .notice.back { opacity: .72; transform: scale(.94); transform-origin: top right; }
+  .notice .tile {
+    flex: none; display: grid; place-items: center; width: 4.4vmin; height: 4.4vmin; min-width: 26px; min-height: 26px;
+    border-radius: 1.3vmin; background: var(--glass-tile);
+  }
+  .notice .tile svg { width: 58%; height: 58%; }
+  .notice.warn .tile { color: var(--rust); background: color-mix(in srgb, var(--rust) 18%, transparent); }
+  .notice .txt { min-width: 0; flex: 1; }
+  .notice .hd {
+    display: flex; justify-content: space-between; gap: 1vmin;
+    font-size: clamp(11px, 1.6vmin, 19px); font-weight: 420; color: var(--muted);
+  }
+  .notice .ti {
+    margin-top: .3vmin; font-size: clamp(13px, 2.1vmin, 25px); font-weight: 650; font-stretch: 88%; line-height: 1.15;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .notice .bd { margin-top: .3vmin; font-size: clamp(12px, 1.8vmin, 21px); font-weight: 380; line-height: 1.25; color: var(--muted); }
+  .notice.back .bd { display: none; }
+
   @media (max-aspect-ratio: 1/1) {
     #now { grid-template-columns: 1fr; grid-template-rows: auto auto; align-content: center; justify-items: center; text-align: center; gap: 5vmin; }
     #sleeve { width: min(78vw, 42vh); }
@@ -321,7 +360,7 @@
     .bars i { animation: none; transform: scaleY(.6); }
     .glow i { animation: none; }
     #recent figure.enter, #books figure.enter { animation: none; }
-    .view, .view.on, #listening .panel, #listening.on .panel, #info, #info.swap { transform: none; filter: none; }
+    .view, .view.on, #listening .panel, #listening.on .panel, #info, #info.swap, .notice { transform: none; filter: none; }
     * { transition-duration: 200ms !important; }
   }
 </style>
@@ -350,6 +389,15 @@
       <circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="7" opacity=".6"/><circle cx="12" cy="12" r="3.2"/>
     </g>
     <circle cx="12" cy="12" r=".9" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24">
+    <path d="M12 4.2 2.8 19.5h18.4L12 4.2Zm0 6v4.3m0 2.4v.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-server" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/>
+      <path d="M7.5 7.5h.1m-.1 9h.1"/>
+    </g>
   </symbol>
   <symbol id="i-reading" viewBox="0 0 24 24">
     <path d="M12 6.5C10 5 7 4.5 3 5v13c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5Zm0 0v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
@@ -387,6 +435,7 @@
 </section>
 
 <div id="clock"><span id="clock-time">--:--</span><span id="clock-date"></span></div>
+<div id="notices" aria-live="polite"></div>
 
 <section id="idle" class="view">
   <div class="body">
@@ -662,6 +711,74 @@ function updateView() {
   document.body.classList.toggle("listening", listen);
 }
 
+/* ---------- Avisos (pop-up de vidro no canto) ---------- */
+
+const NOTICE_MS = 8000;           // tempo de um aviso comum na tela
+let notices = [];                 // avisos valendo no servidor, do mais novo ao mais antigo
+const noticeUntil = new Map();    // aviso comum já mostrado -> até quando fica na tela
+try { for (const id of JSON.parse(sessionStorage.getItem("hub-avisos") || "[]")) noticeUntil.set(id, 0); } catch {}
+const NOTICE_ICON = { Spotify: "i-spotify", Microfone: "i-mic", Leituras: "i-reading" };
+
+function noticeAgo(at) {
+  const min = Math.round((Date.now() / 1000 - at) / 60);
+  return min < 1 ? "agora" : min < 60 ? `há ${min} min` : `há ${Math.round(min / 60)} h`;
+}
+
+function noticeEl(n) {
+  const box = document.createElement("div");
+  box.className = `notice ${n.kind}`;
+  box.dataset.id = n.id;
+  const tile = document.createElement("div");
+  tile.className = "tile";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#${n.kind === "warn" ? "i-alert" : NOTICE_ICON[n.source] || "i-server"}`);
+  svg.append(use); tile.append(svg);
+  const txt = document.createElement("div");
+  txt.className = "txt";
+  const hd = document.createElement("div");
+  hd.className = "hd";
+  const src = document.createElement("span"), when = document.createElement("span");
+  src.textContent = n.source; when.className = "when";
+  hd.append(src, when);
+  const ti = document.createElement("div");
+  ti.className = "ti"; ti.textContent = n.title;
+  txt.append(hd, ti);
+  if (n.body) { const bd = document.createElement("div"); bd.className = "bd"; bd.textContent = n.body; txt.append(bd); }
+  box.append(tile, txt);
+  return box;
+}
+
+function renderNotices() {
+  // Só na tela de espera: tocando ou ouvindo pelo microfone, os avisos esperam
+  const idle = ready && !document.body.classList.contains("playing") && !document.body.classList.contains("listening");
+  const now = Date.now();
+  let seenChanged = false;
+  const show = idle ? notices.filter((n) => {
+    if (n.kind === "warn") return true;
+    if (!noticeUntil.has(n.id)) { noticeUntil.set(n.id, now + NOTICE_MS); seenChanged = true; }
+    return noticeUntil.get(n.id) > now;
+  }).slice(0, 2) : [];
+  if (seenChanged) try { sessionStorage.setItem("hub-avisos", JSON.stringify([...noticeUntil.keys()].slice(-50))); } catch {}
+
+  const box = $("notices"), keep = new Set(show.map((n) => n.id));
+  for (const old of [...box.children]) {
+    if (keep.has(old.dataset.id) || old.classList.contains("out")) continue;
+    old.classList.add("out"); old.classList.remove("in");
+    setTimeout(() => old.remove(), 650);
+  }
+  show.forEach((n, i) => {
+    let node = [...box.children].find((c) => c.dataset.id === n.id && !c.classList.contains("out"));
+    if (!node) {
+      node = noticeEl(n);
+      box.insertBefore(node, box.firstChild);
+      requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add("in")));
+    }
+    node.classList.toggle("back", i > 0);
+    node.querySelector(".when").textContent = noticeAgo(n.at);
+  });
+}
+
 function renderTimer() {
   if (listening.active) $("timer").textContent = fmt(performance.now() - listenBase);
 }
@@ -791,6 +908,7 @@ function connect() {
     if (!booksOn && page === "books") showPage("music");
   });
   es.addEventListener("books", (e) => renderBooks(JSON.parse(e.data)));
+  es.addEventListener("notices", (e) => { notices = JSON.parse(e.data); renderNotices(); });
   es.addEventListener("error", () => { $("st-server").className = "bad"; });
 }
 
@@ -800,7 +918,8 @@ setInterval(applyTheme, 20000);
 setInterval(tickClock, 1000);
 setInterval(renderProgress, 250);
 setInterval(renderTimer, 250);
-setInterval(updateView, 1000);       // passa para a espera quando a pausa ultrapassa 30 s
+setInterval(updateView, 1000);
+setInterval(renderNotices, 1000);   // some no tempo certo, espera a música acabar e atualiza o "há N min"       // passa para a espera quando a pausa ultrapassa 30 s
 setInterval(refreshStatus, 15000);
 scheduleRotate();
 </script>

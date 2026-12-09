@@ -8,7 +8,7 @@ import time
 
 import httpx
 
-from . import config, db, palette, presence, settings, spotify
+from . import config, db, notify, palette, presence, settings, spotify
 
 # O Spotify limita chamadas de apps em modo de desenvolvimento e, se passar do limite, bloqueia
 # por horas (Retry-After). Por isso a consulta é espaçada: o progresso é avançado localmente
@@ -140,6 +140,23 @@ def _block_message(until: float) -> str:
     return f"Spotify limitou as consultas até {time.strftime('%d/%m %H:%M', time.localtime(until))}"
 
 
+def _notify_block(until: float) -> None:
+    notify.push("Spotify", "Consultas pausadas",
+                f"O Spotify pediu uma pausa até {time.strftime('%d/%m %H:%M', time.localtime(until))}.",
+                "warn", "spotify-block")
+
+
+def _notify_login(exc: httpx.HTTPStatusError | None) -> bool:
+    """Login perdido: sem token, ou o Spotify recusou a renovação (token revogado ou vencido)."""
+    if exc is not None:
+        on_token = str(exc.request.url).startswith(spotify.TOKEN_URL)
+        if not (exc.response.status_code == 401 or (on_token and exc.response.status_code in (400, 401))):
+            return False
+    notify.push("Spotify", "Sem login", "Entre de novo em 127.0.0.1:8888/auth/login, no computador do servidor.",
+                "warn", "spotify-login")
+    return True
+
+
 def _set_block(until: float | None) -> None:
     state["blocked_until"] = until
     try:
@@ -159,6 +176,7 @@ def _blocked(exc: httpx.HTTPStatusError) -> None:
     until = time.time() + wait
     _set_block(until)
     state["last_error"] = _block_message(until)
+    _notify_block(until)
     log.warning("Spotify pediu para esperar %s s (até %s)", wait, time.ctime(until))
     # Sem dados do Spotify enquanto isso: a tela vai para a espera e o microfone pode assumir
     if state["now"].get("playing") or state["now"].get("title"):
@@ -183,6 +201,7 @@ def _load_block() -> None:
         state["blocked_until"] = until
         state["last_error"] = _block_message(until)
         state["now"] = {"authorized": spotify.TOKEN_FILE.exists(), "playing": False}
+        _notify_block(until)
 
 
 async def run() -> None:
@@ -213,6 +232,12 @@ async def run() -> None:
             if state["blocked_until"]:
                 _set_block(None)
                 log.info("Spotify voltou a responder")
+            notify.resolve("spotify-block", "Spotify", "Consultas de volta")
+            notify.resolve("spotify-net", "Spotify", "Conexão de volta")
+            if now.get("authorized") is False:
+                _notify_login(None)
+            else:
+                notify.resolve("spotify-login", "Spotify", "Login feito")
             if now.get("playing"):
                 state["last_playing"] = t
             delay = _next_delay(now, t)
@@ -232,10 +257,13 @@ async def run() -> None:
             if exc.response.status_code == 429:
                 _blocked(exc)
                 delay = 0  # o topo do laço espera o bloqueio
+            else:
+                _notify_login(exc)
         except httpx.TransportError as exc:  # rede oscilando: só acusa se persistir
             failures += 1
             if failures >= ERRORS_TO_REPORT:
                 state["last_error"] = f"sem conexão com o Spotify ({type(exc).__name__})"
+                notify.push("Spotify", "Sem conexão", "Tentando de novo sozinho.", "warn", "spotify-net")
             if failures in (1, ERRORS_TO_REPORT):
                 log.warning("falha de rede ao consultar o Spotify (%s seguidas): %r", failures, exc)
         except Exception as exc:  # o laço não pode morrer

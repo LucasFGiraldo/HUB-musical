@@ -13,7 +13,7 @@ import numpy as np
 from ai_edge_litert.interpreter import Interpreter
 from shazamio import Shazam
 
-from . import config, db, poller, settings
+from . import config, db, notify, poller, settings
 
 RATE = 16000
 CHUNK_BYTES = RATE * 2          # 1 s de áudio mono int16
@@ -147,6 +147,7 @@ async def _listen(detector: _Detector, shazam: Shazam) -> None:
     streak, gap, last_music, last_try = 0, 0, 0.0, float("-inf")
     check_soon = False  # a música voltou depois de uma pausa: conferir a faixa antes do recheck normal
     identifying: asyncio.Task | None = None
+    working = False
     try:
         while settings.get().mic_enabled:
             try:
@@ -154,6 +155,9 @@ async def _listen(detector: _Detector, shazam: Shazam) -> None:
             except asyncio.IncompleteReadError:
                 err = (await proc.stderr.read()).decode().strip()
                 raise RuntimeError(f"arecord parou: {err or 'sem mensagem'}")
+            if not working:  # o primeiro segundo de áudio chegou: se o microfone tinha parado, voltou
+                working = True
+                notify.resolve("mic", "Microfone", "Microfone de volta")
             s, now = settings.get(), time.time()
 
             if poller.state["now"].get("playing"):
@@ -215,6 +219,7 @@ async def run() -> None:
     while True:
         if not settings.get().mic_enabled:
             status.update(state="desligado", music_score=None)
+            notify.resolve("mic")  # desligado de propósito no painel: não é problema
             _clear()
             await asyncio.sleep(2)
             continue
@@ -224,4 +229,5 @@ async def run() -> None:
         except Exception as exc:  # o laço não pode morrer
             log.exception("falha no microfone")
             status.update(state="erro", error=str(exc))
+            notify.push("Microfone", "Microfone parou", "Tentando de novo sozinho.", "warn", "mic")
             await asyncio.sleep(5)
